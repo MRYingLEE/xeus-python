@@ -164,7 +164,19 @@ namespace xpyt
 
         try
         {
+#ifdef __EMSCRIPTEN__
+            // In WASM we force should_run_async/autoawait off during startup,
+            // and newer IPython no longer accepts the legacy callback-style
+            // run_cell_async(raw_cell, callback, ...) signature.
+            m_ipython_shell.attr("run_cell")(
+                code,
+                "store_history"_a = config.store_history,
+                "silent"_a = config.silent
+            );
+            when_done_callback();
+#else
             m_ipython_shell.attr("run_cell_async")(code, std::move(when_done_callback), "store_history"_a=config.store_history, "silent"_a=config.silent);
+#endif
         }
         catch(std::runtime_error& e)
         {

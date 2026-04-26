@@ -9,6 +9,7 @@
 ****************************************************************************/
 
 #include <string>
+#include <memory>
 #include <utility>
 #include "nlohmann/json.hpp"
 
@@ -137,7 +138,10 @@ namespace xpyt
     {
         auto target_callback = [callback] (xeus::xcomm&& comm, const xeus::xmessage& msg)
         {
-            XPYT_HOLDING_GIL(callback(xcomm(std::move(comm)), cppmessage_to_pymessage(msg)));
+            XPYT_HOLDING_GIL(
+                py::object pycomm = py::cast(std::unique_ptr<xcomm>(new xcomm(std::move(comm))));
+                callback(pycomm, cppmessage_to_pymessage(msg));
+            );
         };
 
         xeus::get_interpreter().comm_manager().register_comm_target(
