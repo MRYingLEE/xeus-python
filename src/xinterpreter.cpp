@@ -133,38 +133,14 @@ namespace xpyt
         // getpass with a function sending input_request messages.
         auto input_guard = std::make_unique<xpyt::input_redirection>(config.allow_stdin);
 
+        bool exception_occurred = false;
         std::string ename;
         std::string evalue;
         std::vector<std::string> traceback;
 
-        py::cpp_function when_done_callback([this, cb, config, user_expressions, input_guard = std::move(input_guard)](){
-            py::gil_scoped_acquire acquire;
-                
-            // Get payload
-            nl::json payload = this->m_ipython_shell.attr("payload_manager").attr("read_payload")();
-            this->m_ipython_shell.attr("payload_manager").attr("clear_payload")();
-
-            if (this->m_ipython_shell.attr("last_error").is_none())
-            {
-                nl::json user_exprs = this->m_ipython_shell.attr("user_expressions")(user_expressions);
-                cb(xeus::create_successful_reply(payload, user_exprs));
-            }
-            else
-            {
-                py::list pyerror = this->m_ipython_shell.attr("last_error");
-                xerror error = extract_error(pyerror);
-
-                if (!config.silent)
-                {
-                    publish_execution_error(error.m_ename, error.m_evalue, error.m_traceback);
-                }
-                cb(xeus::create_error_reply(error.m_ename, error.m_evalue, error.m_traceback));
-            }
-        });
-
         try
         {
-            m_ipython_shell.attr("run_cell_async")(code, std::move(when_done_callback), "store_history"_a=config.store_history, "silent"_a=config.silent);
+            m_ipython_shell.attr("run_cell")(code, "store_history"_a=config.store_history, "silent"_a=config.silent);
         }
         catch(std::runtime_error& e)
         {
@@ -173,6 +149,9 @@ namespace xpyt
             {
                 publish_execution_error("RuntimeError", error_msg, std::vector<std::string>());
             }
+            ename = "RuntimeError";
+            evalue = error_msg;
+            exception_occurred = true;
         }
         catch (py::error_already_set& e)
         {
@@ -181,7 +160,10 @@ namespace xpyt
             {
                 publish_execution_error(error.m_ename, error.m_evalue, error.m_traceback);
             }
-            cb(xeus::create_error_reply(error.m_ename, error.m_evalue, error.m_traceback));
+            ename = error.m_ename;
+            evalue = error.m_evalue;
+            traceback = error.m_traceback;
+            exception_occurred = true;
         }
         catch(...)
         {
@@ -189,14 +171,47 @@ namespace xpyt
             {
                 publish_execution_error("unknown_error", "", std::vector<std::string>());
             }
-            cb(xeus::create_error_reply("UnknownError", "", std::vector<std::string>()));
+            ename = "UnknownError";
+            evalue = "";
+            exception_occurred = true;
         }
+
+        // Get payload
+        nl::json payload = m_ipython_shell.attr("payload_manager").attr("read_payload")();
+        m_ipython_shell.attr("payload_manager").attr("clear_payload")();
+
+        if (exception_occurred)
+        {
+            cb(xeus::create_error_reply(ename, evalue, traceback));
+            return;
+        }
+
+        if (m_ipython_shell.attr("last_error").is_none())
+        {
+            nl::json user_exprs = m_ipython_shell.attr("user_expressions")(user_expressions);
+            cb(xeus::create_successful_reply(payload, user_exprs));
+            return;
+        }
+
+        py::list pyerror = m_ipython_shell.attr("last_error");
+        xerror error = extract_error(pyerror);
+        if (!config.silent)
+        {
+            publish_execution_error(error.m_ename, error.m_evalue, error.m_traceback);
+        }
+        cb(xeus::create_error_reply(error.m_ename, error.m_evalue, error.m_traceback));
     }
 
-    nl::json interpreter::shutdown_request_impl(bool /*restart*/)
+#if XEUS_VERSION_MAJOR >= 6
+    nl::json interpreter::shutdown_request_impl(bool restart)
     {
-        return xeus::create_shutdown_reply(false);
+        return xeus::create_shutdown_reply(restart);
     }
+#else
+    void interpreter::shutdown_request_impl()
+    {
+    }
+#endif
 
 
     nl::json interpreter::complete_request_impl(
@@ -305,28 +320,49 @@ namespace xpyt
             features.push_back("debugger");
         }
 
-        nl::json rep = xeus::create_info_reply(
+        nl::json rep;
+    #if XEUS_VERSION_MAJOR >= 6
+        rep = xeus::create_info_reply(
             "xeus-python",      // implementation
-            XPYT_VERSION,       // implementation_version
+            XPYT_VERSION,         // implementation_version
             "python",           // language_name
-            PY_VERSION,         // language_version
+            PY_VERSION,          // language_version
             "text/x-python",    // language_mimetype
             ".py",              // language_file_extension
             "ipython" + std::to_string(PY_MAJOR_VERSION), // pygments_lexer
             nl::json{{"name", "ipython"}, {"version", PY_MAJOR_VERSION}},
             "python",           // language_nbconvert_exporter
-            banner,             // banner
-            help_links,         // help_links
+            banner,              // banner
+            help_links,          // help_links
             features
         );
+    #else
+        rep = xeus::create_info_reply(
+            XEUS_KERNEL_PROTOCOL_VERSION,
+            "xeus-python",      // implementation
+            XPYT_VERSION,         // implementation_version
+            "python",           // language_name
+            PY_VERSION,          // language_version
+            "text/x-python",    // language_mimetype
+            ".py",              // language_file_extension
+            "ipython" + std::to_string(PY_MAJOR_VERSION), // pygments_lexer
+            "python",
+            "python",           // language_nbconvert_exporter
+            banner,              // banner
+            has_debugger,
+            help_links           // help_links
+        );
+    #endif
 
         return rep;
     }
 
+#if XEUS_VERSION_MAJOR >= 6
     nl::json interpreter::interrupt_request_impl()
     {
         return xeus::create_interrupt_reply();
     }
+#endif
 
     nl::json interpreter::internal_request_impl(const nl::json& content)
     {

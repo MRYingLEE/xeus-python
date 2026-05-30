@@ -27,7 +27,7 @@ namespace xpyt
         using event_callback = base_type::event_callback;
 
         xdebugpy_client(xeus::xcontext& context,
-                        const xeus::xkernel_configuration& config,
+                        const xeus::xconfiguration& config,
                         int socket_linger,
                         const xdap_tcp_configuration& dap_config,
                         const event_callback& cb);

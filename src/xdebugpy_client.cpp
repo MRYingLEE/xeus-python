@@ -13,6 +13,7 @@
 #include "xeus/xeus_context.hpp"
 #include "xdebugpy_client.hpp"
 
+#include <stdexcept>
 #include <thread>
 #include <chrono>
 
@@ -20,12 +21,31 @@ namespace nl = nlohmann;
 
 namespace xpyt
 {
+#if XEUS_VERSION_MAJOR >= 6
+    namespace
+    {
+        const xeus::xkernel_configuration& require_kernel_configuration(const xeus::xconfiguration& config)
+        {
+            const auto* kernel_config = std::get_if<xeus::xkernel_configuration>(&config);
+            if (kernel_config == nullptr)
+            {
+                throw std::runtime_error("xdebugpy_client requires kernel configuration");
+            }
+            return *kernel_config;
+        }
+    }
+#endif
+
     xdebugpy_client::xdebugpy_client(xeus::xcontext& context,
-                                     const xeus::xkernel_configuration& config,
+                                     const xeus::xconfiguration& config,
                                      int socket_linger,
                                      const xdap_tcp_configuration& dap_config,
                                      const event_callback& cb)
+#if XEUS_VERSION_MAJOR >= 6
+        : base_type(context, require_kernel_configuration(config), socket_linger, dap_config, cb)
+#else
         : base_type(context, config, socket_linger, dap_config, cb)
+#endif
     {
     }
 

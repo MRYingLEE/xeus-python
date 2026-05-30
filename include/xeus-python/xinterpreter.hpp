@@ -69,9 +69,13 @@ namespace xpyt
 
         nl::json kernel_info_request_impl() override;
 
+    #if XEUS_VERSION_MAJOR >= 6
         nl::json shutdown_request_impl(bool restart) override;
 
         nl::json interrupt_request_impl() override;
+    #else
+        void shutdown_request_impl() override;
+    #endif
 
         nl::json internal_request_impl(const nl::json& content) override;
 

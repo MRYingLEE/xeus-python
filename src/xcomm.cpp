@@ -87,7 +87,7 @@ namespace xpyt
         });
     }
 
-    const xeus::xtarget* xcomm::target(const py::object& target_name) const
+    xeus::xtarget* xcomm::target(const py::object& target_name) const
     {
         auto& comm_manager = xeus::get_interpreter().comm_manager();
         auto res = comm_manager.target(target_name.cast<std::string>());
@@ -97,7 +97,7 @@ namespace xpyt
                 target_name.cast<std::string>(), [](xeus::xcomm&&, const xeus::xmessage&) {}
             );
         }
-        return comm_manager.target(target_name.cast<std::string>());
+        return const_cast<xeus::xtarget*>(comm_manager.target(target_name.cast<std::string>()));
     }
 
     xeus::xguid xcomm::id(const py::kwargs& kwargs) const
@@ -137,7 +137,15 @@ namespace xpyt
     {
         auto target_callback = [callback] (xeus::xcomm&& comm, const xeus::xmessage& msg)
         {
-            XPYT_HOLDING_GIL(callback(xcomm(std::move(comm)), cppmessage_to_pymessage(msg)));
+            // xcomm has its copy and move constructors deleted, so we cannot pass
+            // a temporary xcomm to pybind11 with return_value_policy::move (the
+            // default for rvalues).  Instead, allocate on the heap and transfer
+            // ownership to Python with take_ownership so that Python is
+            // responsible for calling the destructor.
+            XPYT_HOLDING_GIL(callback(
+                py::cast(new xcomm(std::move(comm)), py::return_value_policy::take_ownership),
+                cppmessage_to_pymessage(msg)
+            ));
         };
 
         xeus::get_interpreter().comm_manager().register_comm_target(

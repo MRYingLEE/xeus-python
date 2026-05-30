@@ -314,30 +314,55 @@ namespace xpyt
             {"url", "https://xeus-python.readthedocs.io"}
         });
 
+        bool has_debugger = (PY_MAJOR_VERSION != 3) || (PY_MAJOR_VERSION != 13);
+#if XEUS_VERSION_MAJOR >= 6
         return xeus::create_info_reply(
             "xeus-python",      // implementation
-            XPYT_VERSION,       // implementation_version
+            XPYT_VERSION,         // implementation_version
             "python",           // language_name
-            PY_VERSION,         // language_version
+            PY_VERSION,          // language_version
             "text/x-python",    // language_mimetype
             ".py",              // language_file_extension
             "ipython" + std::to_string(PY_MAJOR_VERSION), // pygments_lexer
             nl::json{{"name", "ipython"}, {"version", PY_MAJOR_VERSION}},
             "python",           // language_nbconvert_exporter
-            banner,             // banner
-            help_links          // help_links
+            banner,              // banner
+            help_links
         );
+#else
+        return xeus::create_info_reply(
+            XEUS_KERNEL_PROTOCOL_VERSION,
+            "xeus-python",      // implementation
+            XPYT_VERSION,         // implementation_version
+            "python",           // language_name
+            PY_VERSION,          // language_version
+            "text/x-python",    // language_mimetype
+            ".py",              // language_file_extension
+            "ipython" + std::to_string(PY_MAJOR_VERSION), // pygments_lexer
+            "python",
+            "python",           // language_nbconvert_exporter
+            banner,              // banner
+            has_debugger,
+            help_links
+        );
+#endif
     }
 
-    nl::json raw_interpreter::shutdown_request_impl(bool /*restart*/)
+#if XEUS_VERSION_MAJOR >= 6
+    nl::json raw_interpreter::shutdown_request_impl(bool restart)
     {
-        return xeus::create_shutdown_reply(false);
+        return xeus::create_shutdown_reply(restart);
     }
 
     nl::json raw_interpreter::interrupt_request_impl()
     {
         return xeus::create_interrupt_reply();
     }
+#else
+    void raw_interpreter::shutdown_request_impl()
+    {
+    }
+#endif
 
     void raw_interpreter::set_request_context(xeus::xrequest_context context)
     {
